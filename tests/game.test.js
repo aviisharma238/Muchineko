@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { CAT_PHYSICS } from '../lib/game/constants.js';
 import {
   FAIL_MESSAGES_EN,
   FAIL_MESSAGES_JP,
@@ -8,17 +9,22 @@ import {
   sanitizePlayerName,
   validateLeaderboardEntry,
 } from '../lib/game/leaderboard.js';
-import { EndlessGenerator, STAGES } from '../lib/game/levels.js';
+import {
+  EndlessGenerator,
+  getDistrictForMeters,
+  STAGES,
+} from '../lib/game/levels.js';
 import {
   applyCollectibleToPlayer,
   canReachPlatform,
   createInitialPlayer,
   getCatMetrics,
+  stepPlatforms,
   stepPlayerPhysics,
 } from '../lib/game/physics.js';
 import { createDefaultSave } from '../lib/game/storage.js';
 
-describe('Muchineko production suite', () => {
+describe('Muchineko production & endless suite', () => {
   it('defaults language to English and rotates non-repeating joyful fail messages', () => {
     expect(createDefaultSave().language).toBe('en');
     expect(FAIL_MESSAGES_EN.length).toBeGreaterThanOrEqual(6);
@@ -69,6 +75,56 @@ describe('Muchineko production suite', () => {
     expect(fedCat.eatFlashTimer).toBeGreaterThan(0);
   });
 
+  it('launches cat high from bouncy cafe awnings and carries cat smoothly on moving gondolas', () => {
+    const awningRoof = [
+      {
+        id: 'cafe_1',
+        x: 0,
+        y: 500,
+        width: 500,
+        height: 260,
+        bouncePad: { offsetX: 140, width: 80 },
+        bounceTimer: 0,
+      },
+    ];
+    const cat = createInitialPlayer(160, 500);
+    const bounceRes = stepPlayerPhysics(cat, awningRoof, 1 / 60, 1);
+
+    expect(bounceRes.bounced).toBe(true);
+    expect(cat.vy).toBe(CAT_PHYSICS.bounceVelocity);
+    expect(cat.grounded).toBe(false);
+    expect(awningRoof[0].bounceTimer).toBeGreaterThan(0);
+
+    // Moving gondola vertical carry
+    const gondolaPlat = [
+      {
+        id: 'gond_1',
+        x: 100,
+        y: 450,
+        baseX: 100,
+        baseY: 450,
+        dx: 0,
+        dy: 0,
+        width: 300,
+        height: 22,
+        isMoving: true,
+        moveAxis: 'y',
+        moveAmp: 40,
+        moveSpeed: 2,
+        movePhase: 0,
+      },
+    ];
+    const rider = createInitialPlayer(160, 450);
+    rider.ridingPlatformId = 'gond_1';
+
+    stepPlatforms(gondolaPlat, 0.25, 1 / 60);
+    const expectedY = gondolaPlat[0].y;
+    stepPlayerPhysics(rider, gondolaPlat, 1 / 60, 1);
+
+    expect(rider.grounded).toBe(true);
+    expect(rider.y).toBeCloseTo(expectedY, 3);
+  });
+
   it('has 10 handcrafted stages with reachable rooftops and non-blocking skybridges', () => {
     expect(STAGES).toHaveLength(10);
 
@@ -83,7 +139,6 @@ describe('Muchineko production suite', () => {
 
       const skybridges = stage.platforms.filter((p) => p.isSkybridge);
       for (const bridge of skybridges) {
-        // Skybridges must stay slim so lower rooftops remain visible underneath
         expect(bridge.height).toBe(24);
         const predecessor = stage.platforms
           .filter((p) => p.x + p.width < bridge.x)
@@ -94,21 +149,33 @@ describe('Muchineko production suite', () => {
     }
   });
 
-  it('generates varied architectural set-pieces and reachable rooftops in Endless mode', () => {
+  it('generates diverse non-repeating Endless buildings, bounce awnings, skybridges, gondolas, and districts', () => {
+    expect(getDistrictForMeters(100).id).toBe('cafe');
+    expect(getDistrictForMeters(350).id).toBe('skybridge');
+    expect(getDistrictForMeters(650).id).toBe('industrial');
+    expect(getDistrictForMeters(950).id).toBe('midnight');
+
     const gen = new EndlessGenerator();
     const { platforms, collectibles } = gen.createStarterPlatforms();
-    gen.generateAhead(10000, platforms, collectibles);
+    gen.generateAhead(22000, platforms, collectibles);
 
-    const primaryRoofs = platforms.filter((p) => !p.isSkybridge);
+    const primaryPath = platforms.filter((p) => !p.isSkybridge);
     const bridges = platforms.filter((p) => p.isSkybridge);
-    const styles = new Set(primaryRoofs.map((p) => p.archStyle));
+    const gondolas = platforms.filter((p) => p.isMoving);
+    const awnings = platforms.filter((p) => p.bouncePad);
+    const styles = new Set(primaryPath.map((p) => p.archStyle));
 
-    expect(primaryRoofs.length).toBeGreaterThan(15);
-    expect(bridges.length).toBeGreaterThan(0);
-    expect(styles.size).toBeGreaterThanOrEqual(3);
+    expect(primaryPath.length).toBeGreaterThan(30);
+    expect(bridges.length).toBeGreaterThan(1);
+    expect(gondolas.length).toBeGreaterThan(0);
+    expect(awnings.length).toBeGreaterThan(1);
+    expect(styles.size).toBeGreaterThanOrEqual(6);
 
-    for (let i = 0; i < primaryRoofs.length - 1; i++) {
-      expect(canReachPlatform(primaryRoofs[i], primaryRoofs[i + 1], 1)).toBe(true);
+    for (let i = 0; i < primaryPath.length - 1; i++) {
+      expect(
+        canReachPlatform(primaryPath[i], primaryPath[i + 1], 1),
+        `${primaryPath[i].id} -> ${primaryPath[i + 1].id}`,
+      ).toBe(true);
     }
   });
 

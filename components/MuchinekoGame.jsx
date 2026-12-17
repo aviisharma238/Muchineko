@@ -383,7 +383,13 @@ export default function MuchinekoGame() {
             <div className="mode-tag">
               {hud.mode === 'stage'
                 ? `${copy.stagePrefix} ${hud.stageIndex + 1} / ${hud.stageCount}`
-                : `${copy.endlessLabel} · ${hud.distanceMeters}m`}
+                : `${
+                    hud.district
+                      ? saveData.language === 'jp'
+                        ? hud.district.nameJp
+                        : hud.district.nameEn
+                      : copy.endlessLabel
+                  } · ${hud.distanceMeters}m`}
             </div>
             {hud.mode === 'stage' && (
               <div className="progress-track">
