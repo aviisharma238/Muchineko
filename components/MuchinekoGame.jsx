@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { SoundEngine } from '@/lib/game/audio';
 import { GameEngine } from '@/lib/game/engine';
 import { getCopy, pickFailMessage } from '@/lib/game/i18n';
@@ -21,6 +21,8 @@ const INITIAL_HUD = {
   score: 0,
   distanceMeters: 0,
   progressRatio: 0,
+  comboCount: 0,
+  milestoneText: '',
   stats: {
     mode: 'stage',
     stageIndex: 0,
@@ -93,16 +95,38 @@ export default function MuchinekoGame() {
   const [endStats, setEndStats] = useState(INITIAL_HUD.stats);
   const [failText, setFailText] = useState(() => pickFailMessage('en', -1));
 
+  // Leaderboard state
+  const [showLeaderboard, setShowLeaderboard] = useState(false);
+  const [lbTab, setLbTab] = useState('endless');
+  const [leaderboard, setLeaderboard] = useState({ endless: [], stages: [] });
+  const [nickname, setNickname] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [submitMessage, setSubmitMessage] = useState('');
+
+  const fetchLeaderboard = useCallback(async () => {
+    try {
+      const res = await fetch('/api/leaderboard', { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        setLeaderboard(data);
+      }
+    } catch {
+      // Offline graceful fallback
+    }
+  }, []);
+
   useEffect(() => {
     const loaded = loadSaveData();
     languageRef.current = loaded.language;
     document.documentElement.lang = loaded.language === 'jp' ? 'ja' : 'en';
     setSaveData(loaded);
+    setNickname(loaded.playerName || '');
     setSelectedStage(Math.min(loaded.unlockedStage, STAGES.length - 1));
     if (soundRef.current) {
       soundRef.current.setMuted(loaded.muted);
     }
-  }, []);
+    void fetchLeaderboard();
+  }, [fetchLeaderboard]);
 
   useEffect(() => {
     languageRef.current = saveData.language;
@@ -124,6 +148,7 @@ export default function MuchinekoGame() {
       onPhaseChange: (phase, stats) => {
         setEndStats(stats);
         setHud((prev) => ({ ...prev, phase, stats }));
+        setSubmitMessage('');
 
         if (phase === 'stage_clear') {
           setSaveData((prev) => {
@@ -173,6 +198,10 @@ export default function MuchinekoGame() {
                   prev.bestEndlessKibble,
                   stats.kibbleCount,
                 ),
+                bestEndlessDistance: Math.max(
+                  prev.bestEndlessDistance ?? 0,
+                  stats.distanceMeters,
+                ),
               };
               persistSaveData(updated);
               return updated;
@@ -188,6 +217,8 @@ export default function MuchinekoGame() {
     const handleResize = () => engine.resize();
     const handlePointerUp = () => engine.releaseJump();
     const handleKeyDown = (e) => {
+      if (document.activeElement?.tagName === 'INPUT') return;
+
       if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
         const currentPhase = engine.getPhase();
         if (currentPhase === 'playing') {
@@ -228,6 +259,10 @@ export default function MuchinekoGame() {
   const copy = getCopy(saveData.language);
   const showHud = hud.phase === 'playing' || hud.phase === 'paused';
   const currentStageInfo = STAGES[selectedStage] ?? STAGES[0];
+  const totalStageScore = Object.values(saveData.stageBestScore).reduce(
+    (sum, s) => sum + s,
+    0,
+  );
 
   const handleSetLanguage = (nextLang) => {
     setSaveData((prev) => {
@@ -251,10 +286,12 @@ export default function MuchinekoGame() {
   };
 
   const handleStartStage = (index = selectedStage) => {
+    setShowLeaderboard(false);
     engineRef.current?.startStage(index);
   };
 
   const handleStartEndless = () => {
+    setShowLeaderboard(false);
     engineRef.current?.startEndless();
   };
 
@@ -262,6 +299,60 @@ export default function MuchinekoGame() {
     const next = Math.min(STAGES.length - 1, selectedStage + 1);
     setSelectedStage(next);
     engineRef.current?.startStage(next);
+  };
+
+  const handleSubmitLeaderboard = async (e) => {
+    e.preventDefault();
+    if (submitting || submitMessage) return;
+
+    const board = endStats.mode === 'endless' ? 'endless' : 'stages';
+    const scoreToPost =
+      board === 'endless'
+        ? endStats.score
+        : Math.max(endStats.score, totalStageScore);
+    if (scoreToPost <= 0) return;
+
+    setSubmitting(true);
+    setSaveData((prev) => {
+      const updated = { ...prev, playerName: nickname.trim() };
+      persistSaveData(updated);
+      return updated;
+    });
+
+    try {
+      const res = await fetch('/api/leaderboard', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          board,
+          name: nickname.trim() || 'Mochi',
+          score: scoreToPost,
+          kibble: endStats.kibbleCount,
+          distance: endStats.distanceMeters,
+          stage: endStats.stageIndex + 1,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setLeaderboard(data.leaderboard);
+        setLbTab(board);
+        setSubmitMessage(
+          data.rank
+            ? copy.submittedRank.replace('{rank}', String(data.rank))
+            : copy.submittedOk,
+        );
+      }
+    } catch {
+      // Ignore offline error
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const openLeaderboardModal = (tab = 'endless') => {
+    setLbTab(tab);
+    setShowLeaderboard(true);
+    void fetchLeaderboard();
   };
 
   return (
@@ -280,7 +371,12 @@ export default function MuchinekoGame() {
         <header id="hud" className="hud">
           <div className="hud-left">
             <span className="hud-label">{copy.scoreLabel}</span>
-            <div className="score-readout">{hud.score}</div>
+            <div className="score-row">
+              <div className="score-readout">{hud.score}</div>
+              {hud.comboCount >= 6 && (
+                <span className="combo-pill">{copy.comboLabel}</span>
+              )}
+            </div>
           </div>
 
           <div className="hud-center">
@@ -378,6 +474,12 @@ export default function MuchinekoGame() {
         </header>
       )}
 
+      {showHud && hud.milestoneText && (
+        <div className="milestone-banner" role="status">
+          {hud.milestoneText}
+        </div>
+      )}
+
       {hud.phase === 'title' && (
         <section id="landing-page" className="landing-screen">
           <header className="landing-header">
@@ -394,6 +496,14 @@ export default function MuchinekoGame() {
             </div>
 
             <div className="header-controls">
+              <button
+                id="btn-leaderboard"
+                type="button"
+                className="nav-pill-btn"
+                onClick={() => openLeaderboardModal('endless')}
+              >
+                ★ {copy.leaderboardButton}
+              </button>
               <LanguageSwitcher
                 language={saveData.language}
                 onChange={handleSetLanguage}
@@ -505,8 +615,8 @@ export default function MuchinekoGame() {
 
               {saveData.bestEndlessScore > 0 && (
                 <div className="best-badge">
-                  {copy.bestEndless}: {saveData.bestEndlessScore} pts (
-                  {saveData.bestEndlessKibble} ×)
+                  {copy.bestEndless}: {saveData.bestEndlessScore} pts ·{' '}
+                  {saveData.bestEndlessDistance ?? 0}m
                 </div>
               )}
             </div>
@@ -572,6 +682,33 @@ export default function MuchinekoGame() {
             <h2 className="modal-title">{copy.clearTitle}</h2>
             <p className="modal-sub">{copy.clearSub}</p>
             <StatsGrid stats={endStats} copy={copy} />
+
+            {submitMessage ? (
+              <div className="submit-feedback">{submitMessage}</div>
+            ) : (
+              <form
+                className="submit-score-box"
+                onSubmit={handleSubmitLeaderboard}
+              >
+                <input
+                  type="text"
+                  maxLength={16}
+                  className="nickname-input"
+                  value={nickname}
+                  onChange={(e) => setNickname(e.target.value)}
+                  placeholder={copy.nicknamePlaceholder}
+                  aria-label={copy.colPlayer}
+                />
+                <button
+                  type="submit"
+                  className="secondary-btn"
+                  disabled={submitting}
+                >
+                  {submitting ? copy.submitting : copy.submitScore}
+                </button>
+              </form>
+            )}
+
             <div className="modal-actions">
               {endStats.stageIndex + 1 < STAGES.length && (
                 <button
@@ -584,8 +721,16 @@ export default function MuchinekoGame() {
                 </button>
               )}
               <button
-                id="btn-clear-retry"
+                id="btn-clear-lb"
                 className="secondary-btn"
+                type="button"
+                onClick={() => openLeaderboardModal('stages')}
+              >
+                ★ {copy.leaderboardButton}
+              </button>
+              <button
+                id="btn-clear-retry"
+                className="ghost-btn"
                 type="button"
                 onClick={() => engineRef.current?.restartRun()}
               >
@@ -615,6 +760,35 @@ export default function MuchinekoGame() {
             <h2 className="modal-title">{failText.title}</h2>
             <p className="modal-sub">{failText.sub}</p>
             <StatsGrid stats={endStats} copy={copy} />
+
+            {endStats.mode === 'endless' && endStats.score > 0 && (
+              submitMessage ? (
+                <div className="submit-feedback">{submitMessage}</div>
+              ) : (
+                <form
+                  className="submit-score-box"
+                  onSubmit={handleSubmitLeaderboard}
+                >
+                  <input
+                    type="text"
+                    maxLength={16}
+                    className="nickname-input"
+                    value={nickname}
+                    onChange={(e) => setNickname(e.target.value)}
+                    placeholder={copy.nicknamePlaceholder}
+                    aria-label={copy.colPlayer}
+                  />
+                  <button
+                    type="submit"
+                    className="secondary-btn"
+                    disabled={submitting}
+                  >
+                    {submitting ? copy.submitting : copy.submitScore}
+                  </button>
+                </form>
+              )
+            )}
+
             <div className="modal-actions">
               <button
                 id="btn-retry"
@@ -624,6 +798,16 @@ export default function MuchinekoGame() {
               >
                 {copy.tryAgain}
               </button>
+              {endStats.mode === 'endless' && (
+                <button
+                  id="btn-fall-lb"
+                  className="secondary-btn"
+                  type="button"
+                  onClick={() => openLeaderboardModal('endless')}
+                >
+                  ★ {copy.leaderboardButton}
+                </button>
+              )}
               <button
                 id="btn-fall-title"
                 className="ghost-btn"
@@ -632,6 +816,82 @@ export default function MuchinekoGame() {
               >
                 {copy.backToTitle}
               </button>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {showLeaderboard && (
+        <section id="overlay-leaderboard" className="overlay">
+          <div className="card leaderboard-card">
+            <div className="lb-header">
+              <h2 className="modal-title" style={{ margin: 0 }}>
+                {copy.leaderboardTitle}
+              </h2>
+              <button
+                type="button"
+                className="nav-pill-btn"
+                onClick={() => setShowLeaderboard(false)}
+              >
+                {copy.closeBtn}
+              </button>
+            </div>
+
+            <div className="lb-tabs">
+              <button
+                type="button"
+                className={`lb-tab${lbTab === 'endless' ? ' active' : ''}`}
+                onClick={() => setLbTab('endless')}
+              >
+                {copy.boardEndless}
+              </button>
+              <button
+                type="button"
+                className={`lb-tab${lbTab === 'stages' ? ' active' : ''}`}
+                onClick={() => setLbTab('stages')}
+              >
+                {copy.boardStages}
+              </button>
+            </div>
+
+            <div className="lb-table-wrap">
+              <table className="lb-table">
+                <thead>
+                  <tr>
+                    <th>{copy.colRank}</th>
+                    <th>{copy.colPlayer}</th>
+                    <th>{copy.colDetail}</th>
+                    <th>{copy.colScore}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(leaderboard[lbTab] ?? []).slice(0, 10).map((entry, idx) => (
+                    <tr key={entry.id}>
+                      <td>
+                        <span
+                          className={`lb-rank-badge${idx < 3 ? ' top' : ''}`}
+                        >
+                          {idx + 1}
+                        </span>
+                      </td>
+                      <td>{entry.name}</td>
+                      <td>
+                        {lbTab === 'endless'
+                          ? `${entry.distance ?? 0}m · ${entry.kibble}×`
+                          : `${copy.playStageLabel} ${entry.stage ?? 1} · ${entry.kibble}×`}
+                      </td>
+                      <td>{entry.score.toLocaleString()}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="best-badge">
+              {copy.personalBestLabel}:{' '}
+              {lbTab === 'endless'
+                ? `${saveData.bestEndlessScore.toLocaleString()} pts (${saveData.bestEndlessDistance ?? 0}m)`
+                : `${totalStageScore.toLocaleString()} pts (${saveData.unlockedStage + 1}/${STAGES.length})`}
             </div>
           </div>
         </section>

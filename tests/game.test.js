@@ -4,6 +4,10 @@ import {
   FAIL_MESSAGES_JP,
   pickFailMessage,
 } from '../lib/game/i18n.js';
+import {
+  sanitizePlayerName,
+  validateLeaderboardEntry,
+} from '../lib/game/leaderboard.js';
 import { EndlessGenerator, STAGES } from '../lib/game/levels.js';
 import {
   applyCollectibleToPlayer,
@@ -14,7 +18,7 @@ import {
 } from '../lib/game/physics.js';
 import { createDefaultSave } from '../lib/game/storage.js';
 
-describe('Muchineko cat food runner', () => {
+describe('Muchineko production suite', () => {
   it('defaults language to English and rotates non-repeating joyful fail messages', () => {
     expect(createDefaultSave().language).toBe('en');
     expect(FAIL_MESSAGES_EN.length).toBeGreaterThanOrEqual(6);
@@ -65,9 +69,11 @@ describe('Muchineko cat food runner', () => {
     expect(fedCat.eatFlashTimer).toBeGreaterThan(0);
   });
 
-  it('keeps every rooftop across all 5 stages reachable', () => {
+  it('has 10 handcrafted stages with reachable rooftops and non-blocking skybridges', () => {
+    expect(STAGES).toHaveLength(10);
+
     for (const stage of STAGES) {
-      const mainPlatforms = stage.platforms.filter((p) => !p.id.includes('high'));
+      const mainPlatforms = stage.platforms.filter((p) => !p.isSkybridge);
       for (let i = 0; i < mainPlatforms.length - 1; i++) {
         expect(
           canReachPlatform(mainPlatforms[i], mainPlatforms[i + 1], stage.speedScale),
@@ -75,29 +81,56 @@ describe('Muchineko cat food runner', () => {
         ).toBe(true);
       }
 
-      const highPlatforms = stage.platforms.filter((p) => p.id.includes('high'));
-      for (const high of highPlatforms) {
+      const skybridges = stage.platforms.filter((p) => p.isSkybridge);
+      for (const bridge of skybridges) {
+        // Skybridges must stay slim so lower rooftops remain visible underneath
+        expect(bridge.height).toBe(24);
         const predecessor = stage.platforms
-          .filter((p) => p.x + p.width < high.x)
+          .filter((p) => p.x + p.width < bridge.x)
           .sort((a, b) => b.x - a.x)[0];
         expect(predecessor).toBeDefined();
-        expect(canReachPlatform(predecessor, high, stage.speedScale)).toBe(true);
+        expect(canReachPlatform(predecessor, bridge, stage.speedScale)).toBe(true);
       }
     }
   });
 
-  it('ensures endless generator primary rooftops stay reachable', () => {
+  it('generates varied architectural set-pieces and reachable rooftops in Endless mode', () => {
     const gen = new EndlessGenerator();
     const { platforms, collectibles } = gen.createStarterPlatforms();
-    gen.generateAhead(8000, platforms, collectibles);
+    gen.generateAhead(10000, platforms, collectibles);
 
-    const primaryRoofs = platforms.filter((p) => !p.id.includes('high'));
-    expect(primaryRoofs.length).toBeGreaterThan(10);
+    const primaryRoofs = platforms.filter((p) => !p.isSkybridge);
+    const bridges = platforms.filter((p) => p.isSkybridge);
+    const styles = new Set(primaryRoofs.map((p) => p.archStyle));
+
+    expect(primaryRoofs.length).toBeGreaterThan(15);
+    expect(bridges.length).toBeGreaterThan(0);
+    expect(styles.size).toBeGreaterThanOrEqual(3);
 
     for (let i = 0; i < primaryRoofs.length - 1; i++) {
-      expect(canReachPlatform(primaryRoofs[i], primaryRoofs[i + 1], 1)).toBe(
-        true,
-      );
+      expect(canReachPlatform(primaryRoofs[i], primaryRoofs[i + 1], 1)).toBe(true);
     }
+  });
+
+  it('sanitizes and validates leaderboard submissions safely', () => {
+    const cleaned = sanitizePlayerName(' <Neko>  ');
+    expect(cleaned).toBe('Neko');
+    expect(sanitizePlayerName('ABCDEFGHIJKLMNOPQRSTUVWXYZ').length).toBe(16);
+    expect(sanitizePlayerName('   ')).toBe('Mochi');
+
+    const ok = validateLeaderboardEntry({
+      board: 'endless',
+      name: '  Tama  ',
+      score: 1850,
+      kibble: 24,
+      distance: 320,
+    });
+    expect(ok.valid).toBe(true);
+    expect(ok.entry.name).toBe('Tama');
+    expect(ok.entry.distance).toBe(320);
+
+    expect(validateLeaderboardEntry({ board: 'invalid', score: 100 }).valid).toBe(false);
+    expect(validateLeaderboardEntry({ board: 'endless', score: -5 }).valid).toBe(false);
+    expect(validateLeaderboardEntry({ board: 'endless', score: 9999999 }).valid).toBe(false);
   });
 });
