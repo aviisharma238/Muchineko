@@ -1,14 +1,32 @@
-# むちねこ — Muchineko
+<p align="center">
+  <img src="public/logo.png" alt="Muchineko Logo" width="96" />
+</p>
 
-A Bauhaus-inspired 2D rooftop cat runner built with **Next.js App Router**, **JavaScript**, **JSX**, and **HTML5 Canvas**.
+<h1 align="center">むちねこ — Muchineko</h1>
 
-Run across geometric Tokyo skylines, leap over cantilevered skybridges, scoop up floating kibble (`カリカリ`) and cat cans (`ねこ缶`), and climb the Endless leaderboard.
+<p align="center">
+  <strong>Bauhaus Rooftop Cat Runner built with Next.js App Router, JavaScript, JSX &amp; HTML5 Canvas</strong>
+</p>
+
+<p align="center">
+  <img src="public/banner.png" alt="Muchineko Showcase Banner" width="100%" />
+</p>
+
+---
+
+## Cat Sprite Set
+
+Hand-crafted transparent sprite frames driving Muchineko's animations across rooftops, leaps, and title showcase:
+
+| Sit (Title / Idle) | Stand (Stride) | Walk (Stride) | Bound (Gather / Drop) | Leap (Jump) |
+| :---: | :---: | :---: | :---: | :---: |
+| <img src="public/sprites/cat-sit.png" alt="Sitting Cat" width="110" /> | <img src="public/sprites/cat-stand.png" alt="Standing Cat" width="110" /> | <img src="public/sprites/cat-walk.png" alt="Walking Cat" width="110" /> | <img src="public/sprites/cat-bound.png" alt="Bounding Cat" width="110" /> | <img src="public/sprites/cat-jump.png" alt="Jumping Cat" width="110" /> |
 
 ---
 
 ## Features
 
-- **10 Handcrafted Stages**: Escalating rooftop courses from *Morning Rooftops* to *Grand Cat Feast*, featuring multi-tier skybridges, clocktowers, billboards, and star ratings.
+- **10 Handcrafted Stages**: Escalating rooftop courses from *Morning Rooftops* to *Grand Cat Feast*, featuring cantilevered Bauhaus skybridges, clocktowers, billboards, and star ratings.
 - **Set-Piece Endless Mode**: Procedural rooftop generator cycling through five architectural set-pieces (billboard sprints, dual-deck skybridges, staircases, twin towers, and penthouses) with `×2` kibble combos, `250m` milestone bonuses, and dusk progression.
 - **Global & Personal Leaderboard**: Built-in `GET` / `POST /api/leaderboard` endpoint with nickname submission, score validation, and `localStorage` personal best tracking across Endless and Stage boards.
 - **Bilingual UI (`EN` / `日本語`)**: English by default with instant switching between English and Japanese, plus varied uplifting messages on every fall.
@@ -21,7 +39,7 @@ Run across geometric Tokyo skylines, leap over cantilevered skybridges, scoop up
 
 | Action | Desktop | Mobile / Touch |
 | :--- | :--- | :--- |
-| Jump (hold briefly for higher arcs) | `Space` / `↑` / `W` / Left-click | Tap & hold canvas |
+| Jump (hold briefly for higher arcs) | `Space` / `↑` / `W` / Left-click | Tap &amp; hold canvas |
 | Pause / Resume | `P` / `Esc` | Top-right `\|\|` button |
 
 ---
@@ -29,7 +47,7 @@ Run across geometric Tokyo skylines, leap over cantilevered skybridges, scoop up
 ## Tech Stack & Project Structure
 
 - **Framework**: Next.js 15 (App Router, JavaScript + JSX)
-- **Rendering & Physics**: HTML5 Canvas 2D (`devicePixelRatio` scaling, fixed `60Hz` physics loop)
+- **Rendering & Physics**: HTML5 Canvas 2D (`devicePixelRatio` scaling, fixed `60Hz` physics loop, transparent sprite animation)
 - **Testing**: Vitest
 
 ```text
@@ -58,10 +76,17 @@ muchineko/
 │       ├── leaderboard.js         # Sanitization, validation & JSON/memory store
 │       ├── levels.js              # 10 stages & set-piece EndlessGenerator
 │       ├── physics.js             # Platforming collision, coyote time, jump buffer
-│       ├── renderer.js            # HiDPI Canvas 2D city, skybridges & cat renderer
+│       ├── renderer.js            # HiDPI Canvas 2D city, skybridges & cat sprite renderer
 │       └── storage.js             # localStorage persistence
 ├── public/
-│   └── logo.png                   # Brand mug-cat logo
+│   ├── banner.png                 # Showcase banner
+│   ├── logo.png                   # Rounded mug-cat brand logo
+│   └── sprites/
+│       ├── cat-bound.png          # Bounding / tucked drop frame
+│       ├── cat-jump.png           # Full soaring leap frame
+│       ├── cat-sit.png            # Seated idle / title showcase frame
+│       ├── cat-stand.png          # Standing run frame
+│       └── cat-walk.png           # Stepping run stride frame
 └── tests/
     └── game.test.js               # Physics, stages, endless & leaderboard tests
 ```
