@@ -1,0 +1,20 @@
+{
+  "name": "muchineko",
+  "version": "1.0.0",
+  "description": "むちねこ (Muchineko) — A Bauhaus-inspired 2D rooftop cat runner built with Next.js App Router, JavaScript, and JSX.",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "next": "^15.3.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "vitest": "^3.1.0"
+  }
+}
